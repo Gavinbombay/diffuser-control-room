@@ -304,5 +304,39 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request(path, "POST", body, headers), (409, {"error": "worker_admission_conflict"}))
 
 
+
+    def test_multi_gpu_worker_exposes_per_card_util_and_vram(self):
+        raw = {
+            "worker_id": "node-dual-01",
+            "alive": True,
+            "accepting": True,
+            "status": "online",
+            "last_heartbeat_age_s": 2,
+            "gpu_util_pct": 0,
+            "live_vram_free": 15485370368,
+            "vram_total": 21474836480,
+            "gpus": [
+                {"name": "NVIDIA GeForce RTX 3060", "uuid": "GPU-3060", "vram_bytes": 12884901888},
+                {"name": "NVIDIA GeForce RTX 2070", "uuid": "GPU-2070", "vram_bytes": 8589934592},
+            ],
+            "gpus_live": [
+                {"uuid": "GPU-3060", "memory_free_bytes": 12543066112, "memory_total_bytes": 12884901888, "util_pct": 12},
+                {"uuid": "GPU-2070", "memory_free_bytes": 2942304256, "memory_total_bytes": 8589934592, "util_pct": 74},
+            ],
+            "capabilities": [],
+        }
+        worker = server.normalize_worker(raw, 1700000000000, set())
+        self.assertEqual(worker["display_name"], "Node (RTX 3060 + RTX 2070)")
+        self.assertEqual(worker["gpu_util_pct"], 74)
+        self.assertEqual(len(worker["gpus"]), 2)
+        g0, g1 = worker["gpus"]
+        self.assertEqual(g0["util_pct"], 12)
+        self.assertEqual(g0["gpu_util_pct"], 12)
+        self.assertEqual(g0["vram_used_bytes"], 12884901888 - 12543066112)
+        self.assertEqual(g1["util_pct"], 74)
+        self.assertEqual(g1["gpu_util_pct"], 74)
+        self.assertEqual(g1["vram_used_bytes"], 8589934592 - 2942304256)
+
+
 if __name__ == "__main__":
     unittest.main()

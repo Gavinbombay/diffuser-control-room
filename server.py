@@ -872,30 +872,64 @@ def worker_tier(data, worker_id, total):
     return "local_gpu"
 
 
+def gpu_util_value(record):
+    util = percent(record, "util_pct")
+    if util is None:
+        util = percent(record, "gpu_util_pct")
+    return util
+
+
 def normalize_gpus(data, alive, redaction_values):
     cards = {}
     for item in records(data.get("gpus")):
         uuid = field_text(item, "uuid", redaction_values=redaction_values)
         if not uuid or REDACTED in uuid:
             continue
+        util = gpu_util_value(item) if alive else None
         cards[uuid] = {
             "name": field_text(item, "name", redaction_values=redaction_values, default="GPU"), "uuid": uuid,
             "vram_total_bytes": number(item, "vram_total_bytes", "vram_bytes", "memory_total_bytes"),
             "vram_free_bytes": number(item, "vram_free_bytes", "memory_free_bytes") if alive else None,
-            "util_pct": percent(item, "util_pct") if alive else None,
+            "util_pct": util,
+            "gpu_util_pct": util,
         }
     if alive:
         for sample in records(data.get("gpus_live")):
             uuid = field_text(sample, "uuid", redaction_values=redaction_values)
             if not uuid or REDACTED in uuid:
                 continue
-            gpu = cards.setdefault(uuid, {"name": "GPU", "uuid": uuid, "vram_total_bytes": None})
+            gpu = cards.setdefault(uuid, {
+                "name": field_text(sample, "name", redaction_values=redaction_values, default="GPU"),
+                "uuid": uuid, "vram_total_bytes": None, "vram_free_bytes": None,
+                "util_pct": None, "gpu_util_pct": None,
+            })
             gpu["vram_total_bytes"] = number(
                 sample, "memory_total_bytes", "vram_total_bytes", default=gpu["vram_total_bytes"]
             )
             gpu["vram_free_bytes"] = number(sample, "memory_free_bytes", "vram_free_bytes")
-            gpu["util_pct"] = percent(sample, "util_pct")
-    return list(cards.values())
+            util = gpu_util_value(sample)
+            gpu["util_pct"] = util
+            gpu["gpu_util_pct"] = util
+    result = []
+    for gpu in cards.values():
+        total = gpu.get("vram_total_bytes")
+        free = gpu.get("vram_free_bytes")
+        gpu["vram_used_bytes"] = max(0, total - min(free, total)) if total is not None and free is not None else None
+        gpu["gpu_util_pct"] = gpu.get("util_pct")
+        result.append(gpu)
+    return result
+
+
+def worker_gpu_util(data, gpus, alive):
+    if not alive:
+        return None
+    per_gpu = [gpu["util_pct"] for gpu in gpus if gpu.get("util_pct") is not None]
+    if len(per_gpu) > 1:
+        return max(per_gpu)
+    top = percent(data, "gpu_util_pct")
+    if top is not None:
+        return top
+    return per_gpu[0] if per_gpu else None
 
 
 def normalize_worker(data, stamp, redaction_values):
@@ -921,6 +955,12 @@ def normalize_worker(data, stamp, redaction_values):
     display, role = WORKER_NAMES.get(
         prefix, (human_title(worker_id) or worker_id, "GPU Worker" if gpus else "Compute Worker")
     )
+    if len(gpus) > 1:
+        short = [re.sub(r"^NVIDIA\s+(?:GeForce\s+)?", "", g["name"]).strip() for g in gpus if g.get("name")]
+        node_label = human_title(prefix) or display.split("(")[0].strip()
+        if short:
+            display = f"{node_label} ({' + '.join(short)})"
+        role = f"{len(gpus)}-GPU Local Node" if worker_tier(data, worker_id, None) == "local_gpu" else f"{len(gpus)}-GPU Node"
     live = number(data, "live_vram_free_bytes", "live_vram_free") if alive else None
     if live is None and alive and gpus and all(gpu["vram_free_bytes"] is not None for gpu in gpus):
         live = sum(gpu["vram_free_bytes"] for gpu in gpus)
@@ -938,7 +978,7 @@ def normalize_worker(data, stamp, redaction_values):
         "cpu_millicores": number(data, "cpu_millicores", "cpu_total", "free_cpu_millicores"),
         "ram_bytes": number(data, "ram_bytes", "ram_total", "free_ram_bytes"),
         "vram_total_bytes": total, "live_vram_free_bytes": live,
-        "gpu_util_pct": percent(data, "gpu_util_pct") if alive else None,
+        "gpu_util_pct": worker_gpu_util(data, gpus, alive),
         "gpus": gpus, "capabilities": capabilities,
     }
 

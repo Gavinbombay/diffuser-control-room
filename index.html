@@ -856,6 +856,49 @@ select option {
   margin-top: 14px
 }
 
+.gpu-cards {
+  margin-top: 14px;
+  display: grid;
+  gap: 9px
+}
+
+.gpu-card {
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  display: grid;
+  gap: 6px
+}
+
+.gpu-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: .81rem
+}
+
+.gpu-card-head strong {
+  font-weight: 560;
+  color: var(--ink)
+}
+
+.gpu-card-head span {
+  font: 500 .78rem var(--mono);
+  color: var(--sub);
+  white-space: nowrap
+}
+
+.gpu-card .load-label {
+  margin-bottom: 3px;
+  font-size: .75rem
+}
+
+.gpu-card .track {
+  background: var(--surface)
+}
+
 .operational-status {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr));
@@ -3227,7 +3270,8 @@ function workerCard(w, deep=false, inDrawer=false) {
       free = w.alive === true ? number(w.live_vram_free_bytes) ?? sumGPU(gpus, 'vram_free_bytes') : null;
   const cpu = w.worker_tier === 'cpu_fallback' || (!gpus.length && !total && /cpu/i.test(w.role || '')),
       pct = ratio(free, total);
-  const util = number(w.gpu_util_pct) ?? (gpus.length === 1 ? number(gpus[0].util_pct) : null);
+  const gpuUtils = gpus.map(g => number(g.gpu_util_pct) ?? number(g.util_pct)).filter(v => v !== null);
+  const util = w.alive === true ? (gpuUtils.length > 1 ? Math.max(...gpuUtils) : (number(w.gpu_util_pct) ?? (gpuUtils.length === 1 ? gpuUtils[0] : null))) : null;
   const card = tone(el('article', 'node'), color);
   const status = workerState(w),
       role = el('span', 'role', clean(w.role || 'Compute worker'));
@@ -3245,7 +3289,8 @@ function workerCard(w, deep=false, inDrawer=false) {
   pad.title = cpu ? 'CPU workers run tasks without dedicated graphics memory.' : 'The ring shows free graphics memory. GPU utilization shows how busy the processor is.';
   const tiers = {local_gpu: ['Local GPU', 'cyan'], cloud_gpu: ['Cloud Burst', 'violet'],
     cpu_fallback: ['CPU Fallback (Last Resort)', 'amber']};
-  const badges = el('div', 'worker-badges', pill(...(tiers[w.worker_tier] || tiers.local_gpu)));
+  const badges = el('div', 'worker-badges', pill(...(tiers[w.worker_tier] || tiers.local_gpu)),
+    gpus.length > 1 ? pill(gpus.length + ' GPUs', 'violet') : null);
   pad.insertBefore(badges, pad.querySelector('.gauge-row'));
   const modalities = strings(w.modalities);
   if (modalities.length) {
@@ -3259,6 +3304,31 @@ function workerCard(w, deep=false, inDrawer=false) {
       el('b', '', used === null ? 'Live usage unavailable' :
         memory(used).replace(/ GB$/, '') + ' / ' + memory(total))), track(ratio(used, total), color));
     pad.append(usage);
+    if (gpus.length > 1) {
+      const listEl = el('div', 'gpu-cards');
+      listEl.setAttribute('aria-label', 'Individual GPU utilization and VRAM');
+      gpus.forEach((g, idx) => {
+        const gTotal = number(g.vram_total_bytes),
+            gFree = w.alive === true ? number(g.vram_free_bytes) : null,
+            gUsed = gTotal !== null && gFree !== null ? Math.max(0, gTotal - Math.min(gFree, gTotal)) : null,
+            gUtil = w.alive === true ? (number(g.gpu_util_pct) ?? number(g.util_pct)) : null,
+            gName = clean(g.name || ('GPU ' + idx)).replace(/^NVIDIA\s+(?:GeForce\s+)?/i, '');
+        const item = el('div', 'gpu-card',
+          el('div', 'gpu-card-head',
+            el('strong', '', 'GPU ' + idx + ' · ' + gName),
+            el('span', '', percent(gUtil) + ' util')),
+          el('div', '',
+            el('div', 'load-label', el('span', '', 'GPU utilization'), el('b', '', percent(gUtil))),
+            track(gUtil, color)),
+          el('div', '',
+            el('div', 'load-label', el('span', '', 'VRAM used'),
+              el('b', '', gUsed === null ? 'Live usage unavailable' :
+                memory(gUsed).replace(/ GB$/, '') + ' / ' + memory(gTotal))),
+            track(ratio(gUsed, gTotal), color)));
+        listEl.append(item);
+      });
+      pad.append(listEl);
+    }
   }
   card.append(pad);
   card.append(lifecycleControls(w));
@@ -3267,8 +3337,10 @@ function workerCard(w, deep=false, inDrawer=false) {
     details.append(el('span', '', roleDescription(w)));
     const age = number(w.last_heartbeat_age_s);
     details.append(el('span', '', el('strong', '', 'Last check-in '), age === null ? 'unknown' : duration(age * 1000) + ' ago'));
-    for (const g of gpus)
-      details.append(el('span', '', el('strong', '', clean(g.name || 'GPU') + ' · '), memory(g.vram_free_bytes) + ' free / ' + memory(g.vram_total_bytes) + ' total · ' + percent(g.util_pct) + ' load'));
+    if (gpus.length === 1) {
+      const g = gpus[0];
+      details.append(el('span', '', el('strong', '', clean(g.name || 'GPU') + ' · '), memory(g.vram_free_bytes) + ' free / ' + memory(g.vram_total_bytes) + ' total · ' + percent(g.gpu_util_pct ?? g.util_pct) + ' util'));
+    }
     if (w.worker_id)
       details.append(el('span', 'codeid', clean(w.worker_id)));
     card.append(details);

@@ -1,0 +1,5 @@
+Diffuser Control Room
+Copyright (c) 2026 Gavinbombay
+
+Licensed under the MIT License. See LICENSE for full terms.
+Zero external runtime dependencies (Python standard library + self-contained HTML/CSS/JS).

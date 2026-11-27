@@ -1,31 +1,69 @@
+<p align="center"><img src="docs/assets/diffuser-control-room-mark.svg" alt="Diffuser Control Room mark" width="88"></p>
+
 # Diffuser Control Room
 
-Obsidian Telemetry Web UI with NUC system health and backup status. The Python 3 server uses the standard library and serves the UI from `index.html`.
+### Live fleet telemetry. Zero build step.
 
-## Run locally
+[![License: MIT](docs/badges/license.svg)](LICENSE) [![Tests: 14 passed](docs/badges/build.svg)](#quickstart) [![Security Audit: CLEAN PASS](docs/badges/audit.svg)](AUDIT.md)
 
-Host only on loopback, behind Beacon as the authenticated reverse proxy. Do not expose the upstream Control Room port directly. Beacon must strip client-supplied identity headers and provide trusted identity headers itself.
+![Diffuser Control Room dark glass GPU telemetry console](docs/assets/diffuser-control-room-hero.png)
+
+**Diffuser Control Room is an official zero-dependency operations dashboard add-on for [Diffuser](https://github.com/Gavinbombay/Diffuser), rendering live per-card GPU utilization, VRAM meters, job history, and operator controls over loopback.**
+
+[For AI agents](#for-ai-agents) · [Architecture](#architecture) · [Lessons Learned](#lessons-learned) · [Quickstart](#quickstart) · [Security notes](docs/SECURITY.md) · [Security audit](AUDIT.md)
+
+## Features
+
+- **Zero dependencies & zero frontend build**: Pure Python 3 standard library HTTP server (`server.py`) plus a single self-contained `index.html`.
+- **Multi-GPU per-card visual meters**: Automatically scales worker cards on multi-GPU hosts to show a `N GPUs` badge, peak worker GPU utilization, and an individual utilization + VRAM usage bar for every GPU card (`GPU 0`, `GPU 1`, ...).
+- **Safe operational telemetry**: Combines live Diffuser `/v1/fleet/workers` and job history with read-only systemd service status, nightly backup status, and local host doctor probes.
+- **Operator-gated lifecycle controls**: Drain/resume workers and issue scoped guest passes only when authenticated via trusted Beacon owner identity or admin bearer token.
+- **Loopback-only & secret-redacting**: Enforces `127.0.0.1` binding, strips sensitive payloads from job detail views, and emits strict CSP and `no-store` headers.
+
+## For AI agents
+
+Read-only telemetry endpoints exposed on `http://127.0.0.1:5825`:
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/api/ecosystem/overview` | `GET` | Aggregated fleet workers (with per-GPU `util_pct`, `gpu_util_pct`, `vram_used_bytes`, `vram_free_bytes`, `vram_total_bytes`), recent jobs, services, skills, lessons, and MCP bridges |
+| `/api/backup-status` | `GET` | Read-only nightly off-host backup timer/service status |
+| `/api/local-doctor` | `GET` | Cached (15s single-flight) read-only host health summary |
+| `/api/job-detail?job_id=<id>` | `GET` | Safe job metadata projection (excludes raw inputs/outputs) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Operator Browser"] -->|"HTTPS + SSO"| Beacon["Beacon Edge TLS Proxy"]
+    Beacon -->|"127.0.0.1:5825"| Server["Control Room (server.py)"]
+    Server -->|"Reader / Admin Bearer"| Diffuser["Diffuser Router (127.0.0.1:5820)"]
+    Server -->|"Read-Only Subprocess Probes"| Host["Local Systemd + Host Doctor"]
+```
+
+## Lessons Learned
+
+- **Peak multi-GPU utilization matters**: When a dual-GPU worker runs an always-on LLM on `GPU 1` and image/render jobs on `GPU 0`, showing only `GPU 0` utilization makes the worker look idle. Deriving worker-level utilization from the peak of `gpus_live` and rendering a dedicated utilization + VRAM bar for every card makes multi-GPU saturation immediately obvious.
+- **Retire offline workers without losing job history**: Removing a decommissioned machine from active worker enrollment while retaining historical job records keeps the `#fleet` grid uncluttered without breaking past job receipts.
+- **Always bind loopback behind edge TLS**: Binding strictly to `127.0.0.1` and delegating TLS termination and SSO to Beacon eliminates raw LAN exposure and keeps the dashboard server minimal and auditable.
+
+## Quickstart
 
 ```sh
-python3 -B server.py \
+# 1. Run the 14 offline unit tests (no live cluster required)
+python3 -B -m unittest discover -s tests -v
+
+# 2. Launch bound strictly to loopback (behind your TLS reverse proxy)
+python3 server.py \
   --bind 127.0.0.1:5825 \
   --diffuser-url http://127.0.0.1:5820 \
-  --fleet-token-file /path/to/reader-credential
+  --fleet-token-file /path/to/reader-token.json
 ```
 
-- `--diffuser-url` specifies the Diffuser HTTP origin.
-- `--fleet-token-file` specifies a local file containing the fleet read credential. Keep it outside the repository and restrict access to the service account. Its default location is `~/.config/diffuser/control-room-ro.token`.
-- `--fleet-admin-token-file` optionally selects a separate administrative credential file for authorized fleet operations.
+## Security notes
 
-## Local health endpoints
+Bind only to `127.0.0.1` behind a trusted TLS/SSO reverse proxy such as [Beacon](https://github.com/Gavinbombay/Beacon). See [DESIGN.md](DESIGN.md), [AUDIT.md](AUDIT.md), and [docs/SECURITY.md](docs/SECURITY.md).
 
-- `GET /api/backup-status` reports allowlisted systemd backup timer and service status, including last and next run information when available.
-- `GET /api/local-doctor` reports a cached local health summary: overall status, failed units, root disk usage and NPU state. It runs `~/.local/bin/homelab-doctor` in local-only JSON mode with MCP disabled.
+## License
 
-Both endpoints report unavailable data gracefully when their local dependencies are absent.
-
-## Tests
-
-```sh
-python3 -B -m unittest discover -s tests -v
-```
+MIT License. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
