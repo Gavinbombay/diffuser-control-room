@@ -1,0 +1,40 @@
+name: Benchmark Receipt
+description: Share a fleet telemetry scale or latency receipt for Diffuser Control Room
+title: "bench: "
+labels: ["benchmark"]
+body:
+  - type: input
+    id: fleet
+    attributes:
+      label: Fleet Size & GPU Count
+      description: Number of enrolled workers, total GPUs, and active jobs during measurement.
+      placeholder: "5 workers, 7 GPUs, 120 historical jobs"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Host Environment
+      description: OS, Python version, and reverse proxy (for example, Beacon).
+      placeholder: "Ubuntu 24.04, Python 3.12, Beacon edge TLS"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Measurement Command
+      description: Exact command used to measure endpoint response time or UI refresh latency.
+    validations:
+      required: true
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Measured Metrics
+      description: p50/p95 latency for /api/ecosystem/overview, /api/local-doctor, and memory footprint (RSS).
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Notes (Optional)
+      description: Any sanitized observations or profiling details.
