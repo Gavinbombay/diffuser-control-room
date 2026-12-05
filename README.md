@@ -8,9 +8,32 @@
 
 ![Diffuser Control Room dark glass GPU telemetry console](docs/assets/diffuser-control-room-hero.png)
 
-**Diffuser Control Room is an official zero-dependency operations dashboard add-on for [Diffuser](https://github.com/Gavinbombay/Diffuser), rendering live per-card GPU utilization, VRAM meters, job history, and operator controls over loopback.**
+**Diffuser Control Room is an official zero-dependency, zero-build-step operations dashboard (`server.py` + single-file `index.html`) for [Diffuser](https://github.com/Gavinbombay/Diffuser), delivering live per-card multi-GPU utilization, VRAM meters, secret-redacted job history, and Beacon-gated operator controls strictly over loopback (`127.0.0.1`).**
 
-[For AI agents](#for-ai-agents) · [Architecture](#architecture) · [Lessons Learned](#lessons-learned) · [Quickstart](#quickstart) · [Security notes](docs/SECURITY.md) · [Security audit](AUDIT.md)
+[3-Command Quickstart](#3-command-quickstart) · [For AI agents](#for-ai-agents) · [Architecture](#architecture) · [Lessons Learned](#lessons-learned) · [How it works](HOW-IT-WORKS.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Audit](AUDIT.md)
+
+## 3-Command Quickstart
+
+Verify and launch with zero external packages using `uv` (or plain `python3`):
+
+```sh
+# 1. Run all 14 offline unit tests (no live cluster required)
+uv run --no-project python3 -B -m unittest discover -s tests -v
+
+# 2. Launch bound strictly to loopback behind your TLS reverse proxy (Beacon)
+uv run --no-project python3 server.py   --bind 127.0.0.1:5825 --diffuser-url http://127.0.0.1:5820 --fleet-token-file /path/to/reader-token.json
+
+# 3. Query live fleet workers and per-GPU telemetry over loopback
+curl -s http://127.0.0.1:5825/api/ecosystem/overview | python3 -m json.tool
+```
+
+Thin Python telemetry snippet (stdlib only):
+
+```python
+import json, urllib.request
+overview = json.loads(urllib.request.urlopen("http://127.0.0.1:5825/api/ecosystem/overview", timeout=5).read())
+print("Workers:", len(overview.get("workers", [])), "Jobs:", len(overview.get("jobs", [])))
+```
 
 ## Features
 

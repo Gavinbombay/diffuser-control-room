@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new telemetry panel, diagnostic endpoint, or operator control
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What operational signal or workflow is missing?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the proposed endpoint or UI addition (keeping zero build step and zero runtime dependencies).
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & Redaction Impact
+      description: Confirm whether the feature is read-only or requires Beacon/admin operator authorization.
